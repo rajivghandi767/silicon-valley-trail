@@ -600,16 +600,26 @@ body {
   transform: scale(1.1);
 }
 
-.modal-overlay {
-  position: fixed;
-  inset: 0;
+.modal-dialog {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-main);
+  max-width: calc(100vw - 3rem);
+  width: 100%;
+  max-height: calc(100vh - 3rem);
+  overflow: visible;
+}
+
+.modal-dialog:modal {
+  max-width: 420px;
+  overscroll-behavior: contain;
+}
+
+.modal-dialog::backdrop {
   background: rgba(0, 0, 0, 0.8);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 100;
-  padding: 1.5rem;
   backdrop-filter: blur(2px);
+  overscroll-behavior: contain;
 }
 
 .modal-content {
@@ -620,6 +630,24 @@ body {
   max-width: 420px;
   position: relative;
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.8);
+}
+
+.modal-label {
+  display: block;
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--accent-blue);
+}
+
+.modal-error {
+  margin-bottom: 1rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--accent-red);
+  color: var(--accent-red);
+  background: rgba(241, 76, 76, 0.1);
+  font-size: 0.85rem;
+  border-radius: 4px;
 }
 
 .modal-close {

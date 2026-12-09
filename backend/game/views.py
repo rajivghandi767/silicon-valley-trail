@@ -10,15 +10,17 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 
 from .models import ReportedIssue
 from .engine.constants import (
-    INTRO_MESSAGE,
-    REBOOT_MESSAGE,
-    VICTORY_MESSAGE,
-    SESSION_RESTORED_MESSAGE,
+    CACHE_KEY_GAME_PREFIX,
+    CACHE_KEY_REPORT_RATE_PREFIX,
     GAME_SESSION_TTL,
-    STARTING_LOCATION_ID,
+    INTRO_MESSAGE,
     MAX_REPORT_NOTE_LENGTH,
+    REBOOT_MESSAGE,
     REPORT_RATE_LIMIT_MAX,
     REPORT_RATE_LIMIT_WINDOW,
+    SESSION_RESTORED_MESSAGE,
+    STARTING_LOCATION_ID,
+    VICTORY_MESSAGE,
 )
 from .engine.state import CacheGameState
 from .engine.actions import process_turn
@@ -53,7 +55,7 @@ def get_session_cache_key(request: HttpRequest) -> str:
     if not request.session.session_key:
         request.session.create()
         request.session["initialized"] = True
-    return f"svt_game_{request.session.session_key}"
+    return f"{CACHE_KEY_GAME_PREFIX}{request.session.session_key}"
 
 
 @ensure_csrf_cookie
@@ -195,7 +197,7 @@ def restart_game(request: HttpRequest) -> JsonResponse:
 @require_http_methods(["POST"])
 def submit_report(request: HttpRequest) -> JsonResponse:
     client_ip = _get_client_ip(request)
-    rate_key = f"svt_report_rate_{client_ip}"
+    rate_key = f"{CACHE_KEY_REPORT_RATE_PREFIX}{client_ip}"
     if cache.add(rate_key, 1, timeout=REPORT_RATE_LIMIT_WINDOW):
         request_count = 1
     else:

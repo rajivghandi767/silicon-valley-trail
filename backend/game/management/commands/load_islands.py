@@ -1,8 +1,14 @@
-# backend/game/management/commands/load_islands.py
 from typing import Any, TypedDict
+
 from django.core.cache import cache
 from django.core.management.base import BaseCommand
 from django.db import transaction
+
+from game.engine.constants import (
+    CACHE_KEY_CASH_REWARDS,
+    CACHE_KEY_LOCATION_PREFIX,
+    CACHE_KEY_TOTAL_STOPS,
+)
 from game.models import Location
 
 
@@ -147,9 +153,9 @@ class Command(BaseCommand):
         # Invalidate only location metadata cache keys so live player sessions remain intact.
         max_seq = max(existing_max_seq, len(stops_along_journey))
         keys_to_invalidate = [
-            "svt_total_stops",
-            "svt_cash_rewards",
-            *(f"svt_location_{seq}" for seq in range(1, max_seq + 1)),
+            CACHE_KEY_TOTAL_STOPS,
+            CACHE_KEY_CASH_REWARDS,
+            *(f"{CACHE_KEY_LOCATION_PREFIX}{seq}" for seq in range(1, max_seq + 1)),
         ]
         cache.delete_many(keys_to_invalidate)
         self.stdout.write(

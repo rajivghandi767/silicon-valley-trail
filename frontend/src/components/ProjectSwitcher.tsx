@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from "react";
+import { DEFAULT_GITHUB_URL } from "../constants";
 import { usePortfolioData } from "../hooks/usePortfolioData";
 
 export function ProjectSwitcher() {
@@ -26,9 +27,12 @@ export function ProjectSwitcher() {
       style={{ display: "flex", alignItems: "center", position: "relative" }}
     >
       <button
+        type="button"
         className="switcher-btn"
         onClick={() => setIsOpen(!isOpen)}
         title="More Projects"
+        aria-label="More Projects"
+        aria-expanded={isOpen}
         style={{
           display: "flex",
           alignItems: "center",
@@ -63,7 +67,7 @@ export function ProjectSwitcher() {
               opacity: 0.7,
             }}
           >
-            // MORE BY RAJIV
+            {"// MORE BY RAJIV"}
           </div>
           {projects.map((p) => (
             <a
@@ -102,7 +106,7 @@ export function ProjectSwitcher() {
             }}
           >
             <a
-              href="https://github.com/rajivghandi767"
+              href={DEFAULT_GITHUB_URL}
               target="_blank"
               rel="noreferrer"
               style={{
