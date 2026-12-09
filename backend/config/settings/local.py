@@ -1,6 +1,9 @@
+# ruff: noqa: F403, F405, E402
 from .base import *
 import os
 from urllib.parse import urlparse
+
+from config.utils import is_service_available
 
 # ============================================================================
 # DEVELOPMENT SETTINGS
@@ -46,12 +49,6 @@ SESSION_COOKIE_SAMESITE = "Lax"
 
 # Ensure the CSRF cookie is accessible to the frontend JavaScript
 CSRF_COOKIE_HTTPONLY = False
-
-# ============================================================================
-# DYNAMIC CONNECTION TESTER
-# ============================================================================
-
-from config.utils import is_service_available
 
 # ============================================================================
 # DATABASE FALLBACK LOGIC
