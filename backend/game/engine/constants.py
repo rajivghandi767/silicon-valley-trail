@@ -24,7 +24,6 @@ CRITICAL_THRESHOLDS: dict[str, int] = {
     "MORALE": 0,
     "BUGS": 50,
     "CASH": 0,
-    "AWARD_MILES": 0,
 }
 
 BOUNDARY_LIMITS: dict[str, int] = {
@@ -334,7 +333,6 @@ TRAVEL_MESSAGES: dict[str, str] = {
     "flight_turbulent": "> Result: Landed in {location_name}, awful flight. (-1000 Miles, -1 Day)",
     "flight_smooth": "> Result: Smooth flight to {location_name}. (-1000 Miles, -1 Day)",
     "error_no_location": "No next location found.",
-    "error_invalid_action": "Invalid action sequence requested.",
 }
 
 UI_MESSAGES: dict[str, str] = {
