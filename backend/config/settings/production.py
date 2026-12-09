@@ -1,11 +1,18 @@
+# ruff: noqa: F403, F405
 from .base import *
 import os
+
+from django.core.exceptions import ImproperlyConfigured
 
 # ============================================================================
 # PRODUCTION SECURITY & PROXY SETTINGS
 # ============================================================================
 DEBUG = False
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY")
+if not SECRET_KEY:
+    raise ImproperlyConfigured(
+        "DJANGO_SECRET_KEY environment variable must be set in production."
+    )
 
 ALLOWED_HOSTS = [
     host.strip() for host in os.getenv("ALLOWED_HOSTS", "").split(",") if host.strip()
@@ -34,18 +41,28 @@ DATABASES = {
         "PASSWORD": os.environ.get("POSTGRES_PASSWORD"),
         "HOST": os.environ.get("POSTGRES_HOST"),
         "PORT": os.environ.get("POSTGRES_PORT"),
+        "OPTIONS": {
+            "connect_timeout": 30,
+            "sslmode": "prefer",
+        },
+        "CONN_MAX_AGE": 60,
     }
 }
 
+REDIS_URL = os.environ.get("REDIS_URL")
+if not REDIS_URL:
+    raise ImproperlyConfigured(
+        "REDIS_URL environment variable must be set in production."
+    )
 CACHES = {
     "default": {
         "BACKEND": "django.core.cache.backends.redis.RedisCache",
-        "LOCATION": os.environ.get("REDIS_URL"),
+        "LOCATION": REDIS_URL,
     }
 }
 
 # ============================================================================
-# CSRF AND SESSION SETTINGS FOR PRODUCTION (CROSS-SUBDOMAIN)
+# CSRF AND SESSION SETTINGS FOR PRODUCTION (SAME-SITE SUBDOMAINS)
 # ============================================================================
 CSRF_TRUSTED_ORIGINS = [
     origin.strip()
@@ -53,26 +70,24 @@ CSRF_TRUSTED_ORIGINS = [
     if origin.strip()
 ]
 
-# Cross-Subdomain Scope dynamically injected via Jenkins
+# Cross-Subdomain Scope dynamically injected via Vault/CI
 CSRF_COOKIE_DOMAIN = os.getenv("CSRF_COOKIE_DOMAIN")
 SESSION_COOKIE_DOMAIN = os.getenv("SESSION_COOKIE_DOMAIN")
 
 # CSRF configuration allowing the frontend to read the token
 CSRF_COOKIE_SECURE = True
 CSRF_COOKIE_HTTPONLY = False
-CSRF_COOKIE_SAMESITE = "None"
+CSRF_COOKIE_SAMESITE = "Lax"
 
 # Session configuration (Strictly HttpOnly)
 SESSION_ENGINE = "django.contrib.sessions.backends.cache"
 SESSION_COOKIE_SECURE = True
-SESSION_COOKIE_SAMESITE = "None"
+SESSION_COOKIE_SAMESITE = "Lax"
 SESSION_COOKIE_HTTPONLY = True
 
 # ============================================================================
-# LOGGING FOR PRODUCTION
+# LOGGING FOR PRODUCTION (stdout/stderr bounded by Docker json-file rotation)
 # ============================================================================
-# Updated to use absolute paths so logs are written to the persistent 'svt_logs'
-# Docker volume rather than vanishing if the container rebuilds.
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
@@ -88,33 +103,19 @@ LOGGING = {
             "class": "logging.StreamHandler",
             "formatter": "verbose",
         },
-        "file": {
-            "level": "INFO",
-            "class": "logging.FileHandler",
-            "filename": os.getenv(
-                "DJANGO_LOG_FILE", "/home/backend/django/logs/svt.log"
-            ),
-            "formatter": "verbose",
-        },
-        "error_file": {
-            "level": "ERROR",
-            "class": "logging.FileHandler",
-            "filename": "/home/backend/django/logs/errors.log",
-            "formatter": "verbose",
-        },
     },
     "root": {
-        "handlers": ["console", "file", "error_file"],
+        "handlers": ["console"],
         "level": "INFO",
     },
     "loggers": {
         "django": {
-            "handlers": ["console", "file", "error_file"],
+            "handlers": ["console"],
             "level": "INFO",
             "propagate": False,
         },
         "game": {
-            "handlers": ["console", "file", "error_file"],
+            "handlers": ["console"],
             "level": "INFO",
             "propagate": False,
         },
