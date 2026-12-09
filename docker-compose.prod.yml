@@ -37,7 +37,6 @@ services:
     env_file: .env
     volumes:
       - svt_static:/home/backend/django/staticfiles
-      - svt_logs:/home/backend/django/logs
     user: "backend:backend_group"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health/"]
@@ -59,7 +58,6 @@ services:
         condition: service_healthy
     volumes:
       - svt_static:/usr/share/nginx/html/static:ro
-      - svt_logs:/var/log/nginx
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost/nginx-status/"]
       interval: 30s
@@ -69,8 +67,6 @@ services:
 volumes:
   svt_static:
     name: svt_static
-  svt_logs:
-    name: svt_logs
 
 networks:
   core:

@@ -1,8 +1,9 @@
 # backend/game/management/commands/load_islands.py
 from typing import Any, TypedDict
-from django.core.management.base import BaseCommand
-from game.models import Location
 from django.core.cache import cache
+from django.core.management.base import BaseCommand
+from django.db import transaction
+from game.models import Location
 
 
 class StopData(TypedDict):
@@ -19,8 +20,6 @@ class Command(BaseCommand):
     help = "Load initial island data into the database"
 
     def handle(self, *args: Any, **options: Any) -> None:
-        Location.objects.all().delete()
-
         stops_along_journey: list[StopData] = [
             {
                 "name": "New York City 🇺🇸",
@@ -114,30 +113,47 @@ class Command(BaseCommand):
             },
         ]
 
-        list_of_stops = []
+        existing_max_seq = (
+            Location.objects.order_by("-sequence_in_journey")
+            .values_list("sequence_in_journey", flat=True)
+            .first()
+            or 0
+        )
 
-        for index, stop in enumerate(stops_along_journey):
-            list_of_stops.append(
-                Location(
-                    sequence_in_journey=index + 1,
-                    name=stop["name"],
-                    description=stop["description"],
-                    latitude=stop["latitude"],
-                    longitude=stop["longitude"],
-                    reward_resource=stop["reward_resource"],
-                    reward_amount=stop["reward_amount"],
-                    reward_message=stop["reward_message"],
+        with transaction.atomic():
+            for index, stop in enumerate(stops_along_journey, start=1):
+                Location.objects.update_or_create(
+                    sequence_in_journey=index,
+                    defaults={
+                        "name": stop["name"],
+                        "description": stop["description"],
+                        "latitude": stop["latitude"],
+                        "longitude": stop["longitude"],
+                        "reward_resource": stop["reward_resource"],
+                        "reward_amount": stop["reward_amount"],
+                        "reward_message": stop["reward_message"],
+                    },
                 )
-            )
-
-        Location.objects.bulk_create(list_of_stops)
+            Location.objects.filter(
+                sequence_in_journey__gt=len(stops_along_journey)
+            ).delete()
 
         self.stdout.write(
             self.style.SUCCESS(
-                f"Successfully loaded {len(list_of_stops)} islands/stops to the database via bulk_create."
+                f"Successfully synced {len(stops_along_journey)} islands/stops via update_or_create."
             )
         )
 
-        # Clear cache to ensure updated locations reflect
-        cache.clear()
-        self.stdout.write(self.style.SUCCESS("Cleared Redis cache."))
+        # Invalidate only location metadata cache keys so live player sessions remain intact.
+        max_seq = max(existing_max_seq, len(stops_along_journey))
+        keys_to_invalidate = [
+            "svt_total_stops",
+            "svt_cash_rewards",
+            *(f"svt_location_{seq}" for seq in range(1, max_seq + 1)),
+        ]
+        cache.delete_many(keys_to_invalidate)
+        self.stdout.write(
+            self.style.SUCCESS(
+                f"Invalidated {len(keys_to_invalidate)} location metadata cache keys."
+            )
+        )

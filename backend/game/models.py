@@ -1,6 +1,14 @@
 # backend/game/models.py
+import json
+import logging
+import urllib.error
+import urllib.request
+
+from django.conf import settings
 from django.db import models
 from .engine.constants import EXTERNAL_HTTP_TIMEOUT
+
+logger = logging.getLogger(__name__)
 
 
 class Location(models.Model):
@@ -57,17 +65,13 @@ class ReportedIssue(models.Model):
         return f"[{issue_display}] - {'Resolved' if self.resolved else 'Pending'}"
 
     def send_notifications(self) -> bool:
-        import json
-        import urllib.request
-        import urllib.error
-        from django.conf import settings
-
         issue_display = dict(self.ISSUE_TYPES).get(self.issue_type, self.issue_type)
         webhook_url = getattr(settings, "DISCORD_WEBHOOK_URL", None)
 
         if webhook_url:
             payload = {
-                "content": f"🚨 **New Bug Report** 🚨\n**Type:** {issue_display}\n**Note:** {self.user_note}"
+                "content": f"🚨 **New Bug Report** 🚨\n**Type:** {issue_display}\n**Note:** {self.user_note}",
+                "allowed_mentions": {"parse": []},
             }
             req = urllib.request.Request(
                 url=webhook_url,
@@ -79,10 +83,11 @@ class ReportedIssue(models.Model):
                 method="POST",
             )
             try:
-                urllib.request.urlopen(req, timeout=EXTERNAL_HTTP_TIMEOUT)
+                with urllib.request.urlopen(req, timeout=EXTERNAL_HTTP_TIMEOUT):
+                    pass
                 return True
-            except urllib.error.URLError as e:
-                print(f"⚠️ [WEBHOOK ERROR] Failed to route to Discord: {e}")
+            except (urllib.error.URLError, OSError) as exc:
+                logger.warning("Failed to dispatch Discord bug report webhook: %s", exc)
         else:
-            print(f"📄 [LOCAL LOG] Report saved: {issue_display} - {self.user_note}")
+            logger.info("Report saved locally: %s - %s", issue_display, self.user_note)
         return False

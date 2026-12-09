@@ -1,4 +1,8 @@
+from __future__ import annotations
+
+from http import HTTPStatus
 import json
+import logging
 from django.core.cache import cache
 from django.http import JsonResponse, HttpRequest
 from django.views.decorators.http import require_http_methods
@@ -18,6 +22,17 @@ from .engine.constants import (
 )
 from .engine.state import CacheGameState
 from .engine.actions import process_turn
+
+logger = logging.getLogger(__name__)
+
+
+def _get_client_ip(request: HttpRequest) -> str:
+    """Resolve visitor IP from trusted Nginx X-Real-IP header or direct REMOTE_ADDR."""
+    return (
+        request.META.get("HTTP_X_REAL_IP")
+        or request.META.get("REMOTE_ADDR")
+        or "unknown"
+    ).strip()
 
 
 def get_session_cache_key(request: HttpRequest) -> str:
@@ -106,25 +121,35 @@ def take_action(request: HttpRequest) -> JsonResponse:
             {
                 "error": "Your session has expired. Please refresh the page to start a new game."
             },
-            status=404,
+            status=HTTPStatus.NOT_FOUND,
         )
 
     if game.is_lost or game.is_won:
         return JsonResponse(
-            {"error": "The game has ended. Please restart."}, status=400
+            {"error": "The game has ended. Please restart."},
+            status=HTTPStatus.BAD_REQUEST,
         )
 
     try:
         data = json.loads(request.body)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return JsonResponse(
+            {"error": "Invalid JSON payload."}, status=HTTPStatus.BAD_REQUEST
+        )
+
+    if not isinstance(data, dict):
+        return JsonResponse(
+            {"error": "Invalid JSON payload."}, status=HTTPStatus.BAD_REQUEST
+        )
+
+    try:
         raw_action = data.get("action", "")
 
         # Delegate game logic to the engine module.
-        # This keeps our views thin and focused strictly on HTTP concerns,
-        # moving complex rules processing into testable service layers.
         turn_message, error = process_turn(game, raw_action)
 
         if error:
-            return JsonResponse({"error": error}, status=400)
+            return JsonResponse({"error": error}, status=HTTPStatus.BAD_REQUEST)
 
         # Ensure metrics stay within valid ranges (e.g., max morale is 100) before persisting
         game.apply_boundaries()
@@ -145,10 +170,14 @@ def take_action(request: HttpRequest) -> JsonResponse:
 
         response_data = game.serialize_for_api()
         response_data["message"] = turn_message
-        return JsonResponse(response_data, status=200)
+        return JsonResponse(response_data, status=HTTPStatus.OK)
 
-    except Exception as e:
-        return JsonResponse({"error": str(e)}, status=500)
+    except Exception:
+        logger.exception("Unexpected error processing game action.")
+        return JsonResponse(
+            {"error": "An unexpected error occurred while processing your action."},
+            status=HTTPStatus.INTERNAL_SERVER_ERROR,
+        )
 
 
 @require_http_methods(["POST"])
@@ -160,62 +189,79 @@ def restart_game(request: HttpRequest) -> JsonResponse:
 
     response_data = new_game.serialize_for_api()
     response_data["message"] = REBOOT_MESSAGE.format(days_remaining=new_game.days_remaining)
-    return JsonResponse(response_data, status=200)
+    return JsonResponse(response_data, status=HTTPStatus.OK)
 
 
 @require_http_methods(["POST"])
 def submit_report(request: HttpRequest) -> JsonResponse:
-    x_forwarded_for = request.META.get("HTTP_X_FORWARDED_FOR")
-    client_ip = (
-        x_forwarded_for.split(",")[0].strip()
-        if x_forwarded_for
-        else request.META.get("REMOTE_ADDR", "unknown")
-    )
+    client_ip = _get_client_ip(request)
     rate_key = f"svt_report_rate_{client_ip}"
-    current_count = cache.get(rate_key, 0)
-    if isinstance(current_count, int) and current_count >= REPORT_RATE_LIMIT_MAX:
+    if cache.add(rate_key, 1, timeout=REPORT_RATE_LIMIT_WINDOW):
+        request_count = 1
+    else:
+        try:
+            request_count = cache.incr(rate_key)
+        except ValueError:
+            cache.set(rate_key, 1, timeout=REPORT_RATE_LIMIT_WINDOW)
+            request_count = 1
+
+    if request_count > REPORT_RATE_LIMIT_MAX:
         return JsonResponse(
             {"error": "Rate limit exceeded. Please try again later."},
-            status=429,
+            status=HTTPStatus.TOO_MANY_REQUESTS,
         )
 
     try:
         data = json.loads(request.body)
-        if not isinstance(data, dict):
-            return JsonResponse({"error": "Invalid JSON payload."}, status=400)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return JsonResponse(
+            {"error": "Invalid JSON payload."}, status=HTTPStatus.BAD_REQUEST
+        )
 
-        raw_issue_type = data.get("issue_type", ReportedIssue.IssueTypeChoices.OTHER)
-        if (
-            not isinstance(raw_issue_type, str)
-            or raw_issue_type not in ReportedIssue.IssueTypeChoices.values
-        ):
-            return JsonResponse({"error": "Invalid issue type."}, status=400)
+    if not isinstance(data, dict):
+        return JsonResponse(
+            {"error": "Invalid JSON payload."}, status=HTTPStatus.BAD_REQUEST
+        )
 
-        raw_note = data.get("user_note", "")
-        if not isinstance(raw_note, str):
-            return JsonResponse({"error": "Invalid note format."}, status=400)
+    raw_issue_type = data.get("issue_type", ReportedIssue.IssueTypeChoices.OTHER)
+    if (
+        not isinstance(raw_issue_type, str)
+        or raw_issue_type not in ReportedIssue.IssueTypeChoices.values
+    ):
+        return JsonResponse(
+            {"error": "Invalid issue type."}, status=HTTPStatus.BAD_REQUEST
+        )
 
-        user_note = raw_note.strip()
-        if not user_note:
-            return JsonResponse({"error": "Report note cannot be empty."}, status=400)
-        if len(user_note) > MAX_REPORT_NOTE_LENGTH:
-            return JsonResponse(
-                {
-                    "error": f"Report note cannot exceed {MAX_REPORT_NOTE_LENGTH} characters."
-                },
-                status=400,
-            )
+    raw_note = data.get("user_note", "")
+    if not isinstance(raw_note, str):
+        return JsonResponse(
+            {"error": "Invalid note format."}, status=HTTPStatus.BAD_REQUEST
+        )
 
+    user_note = raw_note.strip()
+    if not user_note:
+        return JsonResponse(
+            {"error": "Report note cannot be empty."}, status=HTTPStatus.BAD_REQUEST
+        )
+    if len(user_note) > MAX_REPORT_NOTE_LENGTH:
+        return JsonResponse(
+            {
+                "error": f"Report note cannot exceed {MAX_REPORT_NOTE_LENGTH} characters."
+            },
+            status=HTTPStatus.BAD_REQUEST,
+        )
+
+    try:
         issue = ReportedIssue.objects.create(
             issue_type=raw_issue_type, user_note=user_note
         )
-        cache.set(
-            rate_key,
-            (current_count if isinstance(current_count, int) else 0) + 1,
-            timeout=REPORT_RATE_LIMIT_WINDOW,
-        )
         issue.send_notifications()
-
-        return JsonResponse({"status": "success", "message": "Report saved."})
-    except Exception as e:
-        return JsonResponse({"error": str(e)}, status=400)
+        return JsonResponse(
+            {"status": "success", "message": "Report saved."}, status=HTTPStatus.OK
+        )
+    except Exception:
+        logger.exception("Unexpected error saving bug report.")
+        return JsonResponse(
+            {"error": "Failed to save report."},
+            status=HTTPStatus.INTERNAL_SERVER_ERROR,
+        )

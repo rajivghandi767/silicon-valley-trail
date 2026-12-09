@@ -1,6 +1,8 @@
+from http import HTTPStatus
 import json
 from unittest.mock import MagicMock, patch
-from django.test import TestCase, Client
+from django.core.management import call_command
+from django.test import TestCase, Client, override_settings
 from django.urls import reverse
 from django.core.cache import cache
 
@@ -207,9 +209,57 @@ class GameMechanicsTests(TestCase):
 
     def test_submit_report_rate_limiting(self) -> None:
         cache.set("svt_report_rate_127.0.0.1", REPORT_RATE_LIMIT_MAX, timeout=3600)
+        # Spoofing X-Forwarded-For must NOT bypass rate limiting
         rate_limited_res = self.client.post(
             reverse("submit_report"),
             data=json.dumps({"issue_type": "typo", "user_note": "Rate limited note"}),
             content_type="application/json",
+            HTTP_X_FORWARDED_FOR="203.0.113.99",
         )
-        self.assertEqual(rate_limited_res.status_code, 429)
+        self.assertEqual(rate_limited_res.status_code, HTTPStatus.TOO_MANY_REQUESTS)
+
+    @patch("game.views.process_turn", side_effect=RuntimeError("secret internal trace"))
+    def test_take_action_hides_internal_exception_and_rejects_bad_json(
+        self, _mock_turn: MagicMock
+    ) -> None:
+        bad_json = self.client.post(
+            reverse("take_action"),
+            data="{not-json",
+            content_type="application/json",
+        )
+        self.assertEqual(bad_json.status_code, HTTPStatus.BAD_REQUEST)
+
+        err_res = self.client.post(
+            reverse("take_action"),
+            data=json.dumps({"action": "rest"}),
+            content_type="application/json",
+        )
+        self.assertEqual(err_res.status_code, HTTPStatus.INTERNAL_SERVER_ERROR)
+        self.assertNotIn("secret internal trace", err_res.content.decode())
+
+    @override_settings(DISCORD_WEBHOOK_URL="https://discord.example.com/svt-webhook")
+    @patch("game.models.urllib.request.urlopen")
+    def test_report_webhook_disables_mentions(self, mock_urlopen: MagicMock) -> None:
+        mock_resp = MagicMock()
+        mock_resp.__enter__.return_value = mock_resp
+        mock_urlopen.return_value = mock_resp
+
+        issue = ReportedIssue.objects.create(
+            issue_type="ui_bug", user_note="Ping @everyone test"
+        )
+        self.assertTrue(issue.send_notifications())
+        req = mock_urlopen.call_args.args[0]
+        sent = json.loads(req.data.decode("utf-8"))
+        self.assertEqual(sent["allowed_mentions"], {"parse": []})
+
+    def test_load_islands_is_idempotent_and_preserves_player_sessions(self) -> None:
+        cache.set("svt_total_stops", 999, timeout=3600)
+        cache.set(self.cache_key, self.game, timeout=3600)
+
+        call_command("load_islands")
+        call_command("load_islands")
+
+        self.assertEqual(Location.objects.count(), 10)
+        self.assertIsNone(cache.get("svt_total_stops"))
+        # Active player session must survive load_islands
+        self.assertIsNotNone(cache.get(self.cache_key))
