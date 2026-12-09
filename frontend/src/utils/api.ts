@@ -1,59 +1,85 @@
-const API_BASE_URL: string = String(import.meta.env.VITE_API_URL ?? "");
+import { API_TIMEOUT_MS } from "../constants";
+
+const API_BASE_URL = String(import.meta.env.VITE_API_URL ?? "");
+const STATE_CHANGING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 function getCookie(name: string): string {
-  let cookieValue = "";
-  if (document.cookie && document.cookie !== "") {
-    const cookies = document.cookie.split(";");
-    for (let i = 0; i < cookies.length; i++) {
-      const cookie = cookies[i].trim();
-      if (cookie.substring(0, name.length + 1) === name + "=") {
-        cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
-        break;
-      }
+  if (!document.cookie) {
+    return "";
+  }
+  const prefix = `${name}=`;
+  for (const rawCookie of document.cookie.split(";")) {
+    const cookie = rawCookie.trim();
+    if (cookie.startsWith(prefix)) {
+      return decodeURIComponent(cookie.slice(prefix.length));
     }
   }
-  return cookieValue;
+  return "";
 }
 
-interface ApiOptions extends Omit<RequestInit, 'body'> {
-  body?: Record<string, unknown>; 
+function buildRequestSignal(
+  callerSignal: AbortSignal | null | undefined,
+  timeoutMs: number,
+): AbortSignal {
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  if (!callerSignal) {
+    return timeoutSignal;
+  }
+  return AbortSignal.any([callerSignal, timeoutSignal]);
+}
+
+interface ApiOptions extends Omit<RequestInit, "body"> {
+  body?: Record<string, unknown>;
+  timeoutMs?: number;
 }
 
 export async function apiFetch<T>(
   endpoint: string,
   options: ApiOptions = {},
 ): Promise<T> {
+  const { body, timeoutMs = API_TIMEOUT_MS, signal, headers: rawHeaders, ...rest } = options;
   const url = `${API_BASE_URL}${endpoint}`;
-  const headers = new Headers(options.headers || {});
+  const headers = new Headers(rawHeaders ?? {});
 
-  // Automatically set headers if a JSON body is present
-  if (options.body) {
+  if (body) {
     headers.set("Content-Type", "application/json");
   }
 
-  // Automatically attach CSRF token for state-changing HTTP methods
-  const method = (options.method || "GET").toUpperCase();
-  if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
+  const method = (rest.method ?? "GET").toUpperCase();
+  if (STATE_CHANGING_METHODS.has(method)) {
     const csrfToken = getCookie("csrftoken");
     if (csrfToken) {
       headers.set("X-CSRFToken", csrfToken);
     }
   }
 
-  // Re-map the body back to a string for the native fetch API
   const fetchOptions: RequestInit = {
-    ...options,
-    body: options.body ? JSON.stringify(options.body) : undefined,
+    ...rest,
+    body: body ? JSON.stringify(body) : undefined,
     headers,
-    credentials: "include", 
+    credentials: "include",
+    signal: buildRequestSignal(signal, timeoutMs),
   };
 
-  const response = await fetch(url, fetchOptions);
+  let response: Response;
+  try {
+    response = await fetch(url, fetchOptions);
+  } catch (error: unknown) {
+    if (error instanceof DOMException && error.name === "TimeoutError") {
+      throw new Error("Request timed out. Please try again.", { cause: error });
+    }
+    throw error;
+  }
 
   const isJson = response.headers.get("content-type")?.includes("application/json");
-  
-  // REFACTOR: Removed loose 'any' casting
-  const data = isJson ? ((await response.json()) as Record<string, unknown>) : {};
+  let data: Record<string, unknown> = {};
+  if (isJson) {
+    try {
+      data = (await response.json()) as Record<string, unknown>;
+    } catch {
+      data = {};
+    }
+  }
 
   if (!response.ok) {
     const errorVal = data.error;

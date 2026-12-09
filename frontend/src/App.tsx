@@ -1,6 +1,12 @@
 import { useState, useEffect } from "react";
 import { apiFetch } from "./utils/api";
+import {
+  DEFAULT_CONTACT_EMAIL,
+  DEFAULT_GITHUB_URL,
+  DEFAULT_MAX_BUGS,
+} from "./constants";
 import { GameState, GameAction } from "./types";
+import { DialogModal } from "./components/DialogModal";
 import { ProjectSwitcher } from "./components/ProjectSwitcher";
 import { ReportModal } from "./components/ReportModal";
 import { LazySection } from "./components/LazySection";
@@ -22,28 +28,27 @@ function App() {
   const { info } = usePortfolioData();
   const [gameState, setGameState] = useState<GameState | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [isLoading, setIsLoading] = useState(false);
   const [isRestartModalOpen, setIsRestartModalOpen] = useState(false);
-  const [narrative, setNarrative] = useState<string>(
+  const [narrative, setNarrative] = useState(
     "// Establishing secure connection...",
   );
 
-  // We use useEffect to fetch the initial game state when the component mounts.
-  // The 'isMounted' flag is a common React pattern used to prevent state updates
-  // on unmounted components, which can happen if the user navigates away before the API responds.
   useEffect(() => {
-    let isMounted = true;
-    apiFetch<GameState>("/api/state/")
+    const controller = new AbortController();
+    apiFetch<GameState>("/api/state/", { signal: controller.signal })
       .then((data) => {
-        if (!isMounted) return;
+        if (controller.signal.aborted) return;
         setGameState(data);
         if (data.message) setNarrative(data.message);
       })
-      .catch((err: Error) => {
-        if (!isMounted) return;
-        setError(err.message);
+      .catch((err: unknown) => {
+        if (controller.signal.aborted) return;
+        setError(err instanceof Error ? err.message : "Failed to load game state.");
       });
-    return () => { isMounted = false; };
+    return () => {
+      controller.abort();
+    };
   }, []);
 
   /**
@@ -206,7 +211,7 @@ function App() {
             className="stat-value"
             style={{ color: getStatusColor(gameState.stat_statuses.bugs) }}
           >
-            {gameState.bugs} / {gameState.max_bugs ?? 50}
+            {gameState.bugs} / {gameState.max_bugs ?? DEFAULT_MAX_BUGS}
           </span>
         </div>
 
@@ -235,6 +240,7 @@ function App() {
           </h1>
           <div className="header-controls">
             <button
+              type="button"
               onClick={() => void handleRestart()}
               className="restart-btn"
               title="Restart Game"
@@ -252,7 +258,7 @@ function App() {
               <div
                 style={{ color: "var(--accent-orange)", marginBottom: "1rem" }}
               >
-                // ERROR: {error}
+                {`// ERROR: ${error}`}
               </div>
             )}
             {narrative}
@@ -260,6 +266,7 @@ function App() {
 
           <div className="button-group">
             <button
+              type="button"
               className="action-btn"
               onClick={() => void handleAction("code")}
               disabled={isLoading || isGameOver}
@@ -268,6 +275,7 @@ function App() {
               <span className="btn-text">Code</span>
             </button>
             <button
+              type="button"
               className="action-btn"
               onClick={() => void handleAction("mentor")}
               disabled={isLoading || isGameOver}
@@ -276,6 +284,7 @@ function App() {
               <span className="btn-text">Mentor</span>
             </button>
             <button
+              type="button"
               className="action-btn"
               onClick={() => void handleAction("rest")}
               disabled={isLoading || isGameOver}
@@ -287,6 +296,7 @@ function App() {
             <div className="action-separator"></div>
 
             <button
+              type="button"
               className="action-btn fly"
               onClick={() => void handleAction("travel_ferry")}
               disabled={isLoading || isGameOver}
@@ -295,6 +305,7 @@ function App() {
               <span className="btn-text">Take Ferry</span>
             </button>
             <button
+              type="button"
               className="action-btn fly"
               onClick={() => void handleAction("travel_flight")}
               disabled={isLoading || isGameOver}
@@ -315,59 +326,57 @@ function App() {
           </span>
           <span className="footer-links">
             <a
-              href={info?.github || info?.github_url || "https://github.com/rajivghandi767"}
+              href={info?.github || info?.github_url || DEFAULT_GITHUB_URL}
               target="_blank"
               rel="noreferrer"
             >
               GitHub
             </a>
             <span style={{ margin: "0 0.5rem" }}>|</span>
-            <a href={`mailto:${info?.email || "dev@rajivwallace.com"}`}>{info?.email || "dev@rajivwallace.com"}</a>
+            <a href={`mailto:${info?.email || DEFAULT_CONTACT_EMAIL}`}>{info?.email || DEFAULT_CONTACT_EMAIL}</a>
           </span>
 
           <ReportModal />
         </LazySection>
       </main>
 
-      {/* Custom Restart Modal to bypass Firefox native dialog blocks */}
-      {isRestartModalOpen && (
-        <div className="modal-overlay">
-          <div className="modal-content">
-            <button onClick={() => setIsRestartModalOpen(false)} className="modal-close">
-              ✕
-            </button>
-            <h2 className="title" style={{ fontSize: "1.25rem", marginBottom: "1rem" }}>
-              &gt; System Reboot_
-            </h2>
-            <div style={{ color: "var(--text-main)", marginBottom: "2rem", lineHeight: "1.6" }}>
-              Are you sure you want to restart the game? All progress will be lost.
-            </div>
-            <div className="modal-actions">
-              <button
-                type="button"
-                onClick={() => setIsRestartModalOpen(false)}
-                className="action-btn"
-                style={{
-                  borderColor: "var(--text-main)",
-                  color: "var(--text-main)",
-                  flexDirection: "row",
-                }}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleRestart(true)}
-                disabled={isLoading}
-                className="action-btn"
-                style={{ flexDirection: "row", borderColor: "var(--accent-orange)", color: "var(--accent-orange)" }}
-              >
-                {isLoading ? "Rebooting..." : "Confirm Restart"}
-              </button>
-            </div>
-          </div>
+      <DialogModal
+        isOpen={isRestartModalOpen}
+        onClose={() => setIsRestartModalOpen(false)}
+        title="> System Reboot_"
+        closeLabel="Close restart dialog"
+      >
+        <div style={{ color: "var(--text-main)", marginBottom: "2rem", lineHeight: "1.6" }}>
+          Are you sure you want to restart the game? All progress will be lost.
         </div>
-      )}
+        <div className="modal-actions">
+          <button
+            type="button"
+            onClick={() => setIsRestartModalOpen(false)}
+            className="action-btn"
+            style={{
+              borderColor: "var(--text-main)",
+              color: "var(--text-main)",
+              flexDirection: "row",
+            }}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleRestart(true)}
+            disabled={isLoading}
+            className="action-btn"
+            style={{
+              flexDirection: "row",
+              borderColor: "var(--accent-orange)",
+              color: "var(--accent-orange)",
+            }}
+          >
+            {isLoading ? "Rebooting..." : "Confirm Restart"}
+          </button>
+        </div>
+      </DialogModal>
     </div>
   );
 }

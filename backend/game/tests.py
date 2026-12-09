@@ -8,11 +8,17 @@ from django.core.cache import cache
 
 from .models import Location, ReportedIssue
 from .engine.constants import (
+    CACHE_KEY_GAME_PREFIX,
+    CACHE_KEY_REPORT_RATE_PREFIX,
+    CACHE_KEY_TOTAL_STOPS,
     CRITICAL_THRESHOLDS,
+    GAME_SESSION_TTL,
     MAX_REPORT_NOTE_LENGTH,
     REPORT_RATE_LIMIT_MAX,
+    REPORT_RATE_LIMIT_WINDOW,
 )
 from .engine.state import CacheGameState
+from .services.weather import check_aviation_conditions, check_marine_conditions
 
 
 class GameMechanicsTests(TestCase):
@@ -26,7 +32,7 @@ class GameMechanicsTests(TestCase):
         session = self.client.session
         session["test_initialized"] = True
         session.save()
-        self.cache_key = f"svt_game_{session.session_key}"
+        self.cache_key = f"{CACHE_KEY_GAME_PREFIX}{session.session_key}"
 
         # Clear global cache so dynamic total_stops doesn't persist across runs
         cache.clear()
@@ -72,11 +78,11 @@ class GameMechanicsTests(TestCase):
             bugs=0,
             days_remaining=18,
         )
-        cache.set(self.cache_key, self.game, timeout=86400)
+        cache.set(self.cache_key, self.game, timeout=GAME_SESSION_TTL)
 
     def test_initial_state_loads(self) -> None:
         response = self.client.get(reverse("get_state"))
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, HTTPStatus.OK)
 
         data = json.loads(response.content)
         self.assertEqual(data["cash"], 2500)
@@ -86,7 +92,7 @@ class GameMechanicsTests(TestCase):
 
     def test_stationary_action_rest(self) -> None:
         self.game.morale = 50
-        cache.set(self.cache_key, self.game, timeout=86400)
+        cache.set(self.cache_key, self.game, timeout=GAME_SESSION_TTL)
 
         response = self.client.post(
             reverse("take_action"),
@@ -94,7 +100,7 @@ class GameMechanicsTests(TestCase):
             content_type="application/json",
         )
 
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, HTTPStatus.OK)
 
         # Fetch updated state from Cache
         updated_game = cache.get(self.cache_key)
@@ -120,7 +126,7 @@ class GameMechanicsTests(TestCase):
             content_type="application/json",
         )
 
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, HTTPStatus.OK)
         updated_game = cache.get(self.cache_key)
 
         self.assertEqual(updated_game.current_location_id, 2)
@@ -130,7 +136,7 @@ class GameMechanicsTests(TestCase):
 
     def test_fatal_exception_loss_condition(self) -> None:
         self.game.bugs = 50
-        cache.set(self.cache_key, self.game, timeout=86400)
+        cache.set(self.cache_key, self.game, timeout=GAME_SESSION_TTL)
 
         self.assertTrue(self.game.is_lost)
 
@@ -141,7 +147,7 @@ class GameMechanicsTests(TestCase):
         )
 
         data = json.loads(response.content)
-        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.status_code, HTTPStatus.BAD_REQUEST)
         self.assertIn("The game has ended", data.get("error", ""))
 
     @patch("game.engine.actions.check_aviation_conditions")
@@ -154,7 +160,7 @@ class GameMechanicsTests(TestCase):
 
         # We are at stop 9 (Dummy Location 9)
         self.game.current_location_id = 9
-        cache.set(self.cache_key, self.game, timeout=86400)
+        cache.set(self.cache_key, self.game, timeout=GAME_SESSION_TTL)
 
         response = self.client.post(
             reverse("take_action"),
@@ -162,7 +168,7 @@ class GameMechanicsTests(TestCase):
             content_type="application/json",
         )
 
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, HTTPStatus.OK)
         updated_game = cache.get(self.cache_key)
 
         self.assertTrue(updated_game.is_won)
@@ -178,7 +184,7 @@ class GameMechanicsTests(TestCase):
             data=json.dumps({"issue_type": "ui_bug", "user_note": "Button misaligned"}),
             content_type="application/json",
         )
-        self.assertEqual(valid_res.status_code, 200)
+        self.assertEqual(valid_res.status_code, HTTPStatus.OK)
         self.assertEqual(ReportedIssue.objects.count(), 1)
 
         # 2. Invalid issue_type rejected
@@ -187,7 +193,7 @@ class GameMechanicsTests(TestCase):
             data=json.dumps({"issue_type": "sql_injection", "user_note": "Test note"}),
             content_type="application/json",
         )
-        self.assertEqual(invalid_type_res.status_code, 400)
+        self.assertEqual(invalid_type_res.status_code, HTTPStatus.BAD_REQUEST)
 
         # 3. Empty note rejected
         empty_note_res = self.client.post(
@@ -195,7 +201,7 @@ class GameMechanicsTests(TestCase):
             data=json.dumps({"issue_type": "other", "user_note": "   "}),
             content_type="application/json",
         )
-        self.assertEqual(empty_note_res.status_code, 400)
+        self.assertEqual(empty_note_res.status_code, HTTPStatus.BAD_REQUEST)
 
         # 4. Over-length note rejected
         long_note_res = self.client.post(
@@ -205,10 +211,14 @@ class GameMechanicsTests(TestCase):
             ),
             content_type="application/json",
         )
-        self.assertEqual(long_note_res.status_code, 400)
+        self.assertEqual(long_note_res.status_code, HTTPStatus.BAD_REQUEST)
 
     def test_submit_report_rate_limiting(self) -> None:
-        cache.set("svt_report_rate_127.0.0.1", REPORT_RATE_LIMIT_MAX, timeout=3600)
+        cache.set(
+            f"{CACHE_KEY_REPORT_RATE_PREFIX}127.0.0.1",
+            REPORT_RATE_LIMIT_MAX,
+            timeout=REPORT_RATE_LIMIT_WINDOW,
+        )
         # Spoofing X-Forwarded-For must NOT bypass rate limiting
         rate_limited_res = self.client.post(
             reverse("submit_report"),
@@ -253,13 +263,60 @@ class GameMechanicsTests(TestCase):
         self.assertEqual(sent["allowed_mentions"], {"parse": []})
 
     def test_load_islands_is_idempotent_and_preserves_player_sessions(self) -> None:
-        cache.set("svt_total_stops", 999, timeout=3600)
-        cache.set(self.cache_key, self.game, timeout=3600)
+        cache.set(CACHE_KEY_TOTAL_STOPS, 999, timeout=REPORT_RATE_LIMIT_WINDOW)
+        cache.set(self.cache_key, self.game, timeout=REPORT_RATE_LIMIT_WINDOW)
 
         call_command("load_islands")
         call_command("load_islands")
 
         self.assertEqual(Location.objects.count(), 10)
-        self.assertIsNone(cache.get("svt_total_stops"))
+        self.assertIsNone(cache.get(CACHE_KEY_TOTAL_STOPS))
         # Active player session must survive load_islands
         self.assertIsNotNone(cache.get(self.cache_key))
+
+    @patch("game.services.weather.random.random", side_effect=[0.01, 0.99])
+    @patch("game.services.weather.urllib.request.urlopen")
+    def test_marine_weather_caches_raw_wave_height_not_rng(
+        self, mock_urlopen: MagicMock, _mock_random: MagicMock
+    ) -> None:
+        mock_resp = MagicMock()
+        mock_resp.__enter__.return_value = mock_resp
+        mock_resp.read.return_value = json.dumps({"current": {"wave_height": 1.2}}).encode()
+        mock_urlopen.return_value = mock_resp
+
+        first_rough, first_wave = check_marine_conditions(15.41, -61.37)
+        second_rough, second_wave = check_marine_conditions(15.41, -61.37)
+
+        self.assertEqual(mock_urlopen.call_count, 1)
+        self.assertEqual(first_wave, 1.2)
+        self.assertEqual(second_wave, 1.2)
+        self.assertTrue(first_rough)
+        self.assertFalse(second_rough)
+
+    @patch("game.services.weather.random.random", side_effect=[0.01, 0.01, 0.99, 0.99])
+    @patch("game.services.weather.urllib.request.urlopen")
+    def test_aviation_weather_caches_raw_metrics_not_rng(
+        self, mock_urlopen: MagicMock, _mock_random: MagicMock
+    ) -> None:
+        mock_resp = MagicMock()
+        mock_resp.__enter__.return_value = mock_resp
+        mock_resp.read.return_value = json.dumps(
+            {"current_weather": {"weathercode": 1, "windspeed": 5.0}}
+        ).encode()
+        mock_urlopen.return_value = mock_resp
+
+        first_storm, first_turb = check_aviation_conditions(15.41, -61.37)
+        second_storm, second_turb = check_aviation_conditions(15.41, -61.37)
+
+        self.assertEqual(mock_urlopen.call_count, 1)
+        self.assertEqual((first_storm, first_turb), (True, True))
+        self.assertEqual((second_storm, second_turb), (False, False))
+
+    def test_apply_impacts_warns_on_unknown_attribute(self) -> None:
+        with self.assertLogs("game.engine.state", level="WARNING") as captured:
+            self.game.apply_impacts({"cash": -50, "nonexistent_stat": 10})
+
+        self.assertEqual(self.game.cash, 2450)
+        self.assertTrue(
+            any("nonexistent_stat" in msg for msg in captured.output)
+        )

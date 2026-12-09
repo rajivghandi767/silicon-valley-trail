@@ -1,13 +1,10 @@
-import { vi } from 'vitest';
-// Setup file for Vitest tests
-export {};
-// Mock IntersectionObserver
-class IntersectionObserverMock {
-  constructor() {}
-  disconnect() {}
-  observe() {}
-  takeRecords() { return []; }
-  unobserve() {}
-}
-vi.stubGlobal('IntersectionObserver', IntersectionObserverMock);
+import { vi } from "vitest";
 
+class IntersectionObserverMock {
+  disconnect = vi.fn();
+  observe = vi.fn();
+  takeRecords = vi.fn(() => []);
+  unobserve = vi.fn();
+}
+
+vi.stubGlobal("IntersectionObserver", IntersectionObserverMock);

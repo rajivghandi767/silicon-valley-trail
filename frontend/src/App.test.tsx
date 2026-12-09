@@ -1,6 +1,7 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, test, expect, vi } from 'vitest';
 import App from './App';
+import { ReportModal } from './components/ReportModal';
 import * as api from './utils/api';
 import { GameState } from './types';
 
@@ -62,5 +63,22 @@ describe('Silicon Valley Trail App', () => {
     await waitFor(() => {
       expect(screen.getByText('12 / 50')).toBeDefined();
     });
+  });
+
+  test('ReportModal surfaces inline error instead of alert on failure', async () => {
+    vi.mocked(api.apiFetch).mockRejectedValueOnce(new Error('Rate limit exceeded'));
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    render(<ReportModal />);
+    fireEvent.click(screen.getByRole('button', { name: 'Report Issue' }));
+    fireEvent.change(screen.getByLabelText('Details'), {
+      target: { value: 'Ferry button glitch' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain('Rate limit exceeded');
+    });
+    consoleErrorSpy.mockRestore();
   });
 });

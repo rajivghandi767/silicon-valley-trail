@@ -1,4 +1,3 @@
-# backend/game/models.py
 import json
 import logging
 import urllib.error
@@ -6,7 +5,8 @@ import urllib.request
 
 from django.conf import settings
 from django.db import models
-from .engine.constants import EXTERNAL_HTTP_TIMEOUT
+
+from .engine.constants import APP_USER_AGENT, EXTERNAL_HTTP_TIMEOUT
 
 logger = logging.getLogger(__name__)
 
@@ -78,7 +78,7 @@ class ReportedIssue(models.Model):
                 data=json.dumps(payload).encode("utf-8"),
                 headers={
                     "Content-Type": "application/json",
-                    "User-Agent": "SiliconValleyTrail/1.0",
+                    "User-Agent": APP_USER_AGENT,
                 },
                 method="POST",
             )

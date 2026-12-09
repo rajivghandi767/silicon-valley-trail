@@ -1,17 +1,17 @@
-from enum import StrEnum
-from typing import Dict, Any, List, Set
+"""Game Engine Constants & Configuration.
 
+Decouples mathematical impacts, thresholds, cache keys, and narrative strings
+from the core engine logic to keep domain rules data-driven and typed.
 """
-Game Engine Constants & Configuration
-This module decouples all mathematical impacts, thresholds, and narrative strings 
-from the core Python logic to ensure a highly scalable, data-driven architecture.
-"""
+
+from enum import StrEnum
+from typing import TypedDict
 
 # ============================================================================
 # 1. CORE ENGINE MECHANICS, ACTIONS & ECONOMY
 # ============================================================================
 
-WARNING_THRESHOLDS: Dict[str, int] = {
+WARNING_THRESHOLDS: dict[str, int] = {
     "DAYS": 3,
     "CASH": 200,
     "MILES": 1000,
@@ -20,14 +20,14 @@ WARNING_THRESHOLDS: Dict[str, int] = {
     "BUGS_CRITICAL": 40,
 }
 
-CRITICAL_THRESHOLDS: Dict[str, int] = {
+CRITICAL_THRESHOLDS: dict[str, int] = {
     "MORALE": 0,
     "BUGS": 50,
     "CASH": 0,
     "AWARD_MILES": 0,
 }
 
-BOUNDARY_LIMITS: Dict[str, int] = {
+BOUNDARY_LIMITS: dict[str, int] = {
     "MORALE_MIN": 0,
     "MORALE_MAX": 100,
     "BUGS_MIN": 0,
@@ -36,6 +36,16 @@ BOUNDARY_LIMITS: Dict[str, int] = {
 }
 
 STARTING_LOCATION_ID: int = 1
+APP_USER_AGENT: str = "SiliconValleyTrail/1.0"
+
+# Cache keys & prefixes
+CACHE_KEY_TOTAL_STOPS: str = "svt_total_stops"
+CACHE_KEY_CASH_REWARDS: str = "svt_cash_rewards"
+CACHE_KEY_LOCATION_PREFIX: str = "svt_location_"
+CACHE_KEY_GAME_PREFIX: str = "svt_game_"
+CACHE_KEY_REPORT_RATE_PREFIX: str = "svt_report_rate_"
+CACHE_KEY_MARINE_PREFIX: str = "svt_marine_raw_"
+CACHE_KEY_AVIATION_PREFIX: str = "svt_aviation_raw_"
 
 # Session, Weather, and Rate-Limiting Constants
 GAME_SESSION_TTL: int = 86400
@@ -53,13 +63,51 @@ MAX_REPORT_NOTE_LENGTH: int = 1000
 REPORT_RATE_LIMIT_MAX: int = 20
 REPORT_RATE_LIMIT_WINDOW: int = 3600
 
-STARTING_FIXED_STATS: Dict[str, int] = {
-    "morale": 100,
-    "bugs": 0,
+
+class ResourceName(StrEnum):
+    """Canonical resource attribute names on CacheGameState."""
+
+    CASH = "cash"
+    AWARD_MILES = "award_miles"
+    MORALE = "morale"
+    BUGS = "bugs"
+    DAYS_REMAINING = "days_remaining"
+
+
+class StatStatus(StrEnum):
+    """UI health indicator levels returned for sidebar stat badges."""
+
+    GOOD = "good"
+    WARNING = "warning"
+    CRITICAL = "critical"
+    BLUE = "blue"
+    DEFAULT = "default"
+
+
+class EventType(StrEnum):
+    """Polarity categories used for morale-weighted random events."""
+
+    POSITIVE = "positive"
+    NEGATIVE = "negative"
+
+
+class RandomEvent(TypedDict):
+    """Schema for a data-driven random encounter."""
+
+    id: int
+    type: EventType
+    base_weight: int
+    text: str
+    impacts: dict[str, int]
+
+
+STARTING_FIXED_STATS: dict[str, int] = {
+    ResourceName.MORALE: 100,
+    ResourceName.BUGS: 0,
 }
 
 # Dynamic Multipliers (Used to calculate resources based on total DB stops)
-DYNAMIC_RESOURCE_MULTIPLIERS: Dict[str, float] = {
+DYNAMIC_RESOURCE_MULTIPLIERS: dict[str, float] = {
     "cash_per_jump": 100.0,
     "cash_buffer_flat": 500.0,
     "days_per_jump": 1.5,
@@ -68,12 +116,12 @@ DYNAMIC_RESOURCE_MULTIPLIERS: Dict[str, float] = {
     "flight_cost_miles": 1000.0,
 }
 
-EVENT_THRESHOLDS: Dict[str, int] = {
+EVENT_THRESHOLDS: dict[str, int] = {
     "MORALE_LOW": 30,
     "MORALE_HIGH": 80,
 }
 
-EVENT_MODIFIERS: Dict[str, int] = {
+EVENT_MODIFIERS: dict[str, int] = {
     "LOW_MORALE_PENALTY": 25,
     "HIGH_MORALE_BONUS": 10,
 }
@@ -92,115 +140,143 @@ class GameAction(StrEnum):
     FLIGHT = "travel_flight"
 
 
-# Using sets for O(1) constant time membership checking
-STATIONARY_ACTIONS: Set[GameAction] = {
-    GameAction.REST,
-    GameAction.CODE,
-    GameAction.MENTOR,
-}
-TRAVEL_ACTIONS: Set[GameAction] = {GameAction.FERRY, GameAction.FLIGHT}
+STATIONARY_ACTIONS: frozenset[GameAction] = frozenset(
+    {
+        GameAction.REST,
+        GameAction.CODE,
+        GameAction.MENTOR,
+    }
+)
+TRAVEL_ACTIONS: frozenset[GameAction] = frozenset({GameAction.FERRY, GameAction.FLIGHT})
+
 # --- Action Impacts on Player State ---
-STATIONARY_ACTION_IMPACTS: Dict[GameAction, Dict[str, int]] = {
-    GameAction.REST: {"morale": 50, "cash": -100, "days_remaining": -1},
-    GameAction.CODE: {"bugs": -30, "morale": -20, "days_remaining": -1},
-    GameAction.MENTOR: {"bugs": -10, "morale": 20, "days_remaining": -1},
+STATIONARY_ACTION_IMPACTS: dict[GameAction, dict[str, int]] = {
+    GameAction.REST: {
+        ResourceName.MORALE: 50,
+        ResourceName.CASH: -100,
+        ResourceName.DAYS_REMAINING: -1,
+    },
+    GameAction.CODE: {
+        ResourceName.BUGS: -30,
+        ResourceName.MORALE: -20,
+        ResourceName.DAYS_REMAINING: -1,
+    },
+    GameAction.MENTOR: {
+        ResourceName.BUGS: -10,
+        ResourceName.MORALE: 20,
+        ResourceName.DAYS_REMAINING: -1,
+    },
 }
 
-TRAVEL_IMPACTS: Dict[str, Any] = {
-    "flight_cost_threshold": 1000,
-    "ferry_success": {"cash": -200, "morale": -20, "days_remaining": -1},
-    "ferry_grounded": {"morale": -20, "days_remaining": -1},
-    "flight_cost": {"award_miles": -1000, "days_remaining": -1},
-    "flight_smooth": {"morale": 10},
-    "flight_turbulent": {"morale": -15},
-    "flight_grounded": {"morale": -15, "days_remaining": -1},
+FLIGHT_COST_THRESHOLD: int = 1000
+
+TRAVEL_IMPACTS: dict[str, dict[str, int]] = {
+    "ferry_success": {
+        ResourceName.CASH: -200,
+        ResourceName.MORALE: -20,
+        ResourceName.DAYS_REMAINING: -1,
+    },
+    "ferry_grounded": {
+        ResourceName.MORALE: -20,
+        ResourceName.DAYS_REMAINING: -1,
+    },
+    "flight_cost": {
+        ResourceName.AWARD_MILES: -1000,
+        ResourceName.DAYS_REMAINING: -1,
+    },
+    "flight_smooth": {ResourceName.MORALE: 10},
+    "flight_turbulent": {ResourceName.MORALE: -15},
+    "flight_grounded": {
+        ResourceName.MORALE: -15,
+        ResourceName.DAYS_REMAINING: -1,
+    },
 }
 
 # --- Data-Driven Random Events ---
-RANDOM_EVENTS: List[Dict[str, Any]] = [
+RANDOM_EVENTS: list[RandomEvent] = [
     {
         "id": 1,
-        "type": "negative",
+        "type": EventType.NEGATIVE,
         "base_weight": 25,
         "text": "A silent React dependency update broke your staging environment! (+30 Bugs)",
-        "impacts": {"bugs": 30},
+        "impacts": {ResourceName.BUGS: 30},
     },
     {
         "id": 2,
-        "type": "negative",
+        "type": EventType.NEGATIVE,
         "base_weight": 10,
         "text": "You left your laptop charger at TSA and had to buy an overpriced replacement. (-$200)",
-        "impacts": {"cash": -200},
+        "impacts": {ResourceName.CASH: -200},
     },
     {
         "id": 3,
-        "type": "negative",
+        "type": EventType.NEGATIVE,
         "base_weight": 10,
         "text": "You over-engineered your API architecture. You lost a day rewriting it. (-1 Day, -10 Morale)",
-        "impacts": {"days_remaining": -1, "morale": -10},
+        "impacts": {ResourceName.DAYS_REMAINING: -1, ResourceName.MORALE: -10},
     },
     {
         "id": 4,
-        "type": "positive",
+        "type": EventType.POSITIVE,
         "base_weight": 10,
         "text": "You found an expat bar showing the Chelsea match. They secured 3 points! (+25 Morale)",
-        "impacts": {"morale": 25},
+        "impacts": {ResourceName.MORALE: 25},
     },
     {
         "id": 5,
-        "type": "positive",
+        "type": EventType.POSITIVE,
         "base_weight": 10,
         "text": "A new submarine fiber cable provided single-digit ping. You destroyed your backlog. (-20 Bugs)",
-        "impacts": {"bugs": -20},
+        "impacts": {ResourceName.BUGS: -20},
     },
     {
         "id": 6,
-        "type": "positive",
+        "type": EventType.POSITIVE,
         "base_weight": 10,
         "text": "A delayed flight finally paid out AAdvantage compensation! (+1000 Miles)",
-        "impacts": {"award_miles": 1000},
+        "impacts": {ResourceName.AWARD_MILES: 1000},
     },
     {
         "id": 7,
-        "type": "negative",
+        "type": EventType.NEGATIVE,
         "base_weight": 10,
         "text": "Imposter syndrome hit hard after reviewing a Senior Engineer's portfolio. (-20 Morale)",
-        "impacts": {"morale": -20},
+        "impacts": {ResourceName.MORALE: -20},
     },
     {
         "id": 8,
-        "type": "negative",
+        "type": EventType.NEGATIVE,
         "base_weight": 25,
         "text": "You accidentally pushed your .env file to GitHub. You spent a day rotating keys. (-1 Day, +25 Bugs)",
-        "impacts": {"bugs": 25, "days_remaining": -1},
+        "impacts": {ResourceName.BUGS: 25, ResourceName.DAYS_REMAINING: -1},
     },
     {
         "id": 9,
-        "type": "positive",
+        "type": EventType.POSITIVE,
         "base_weight": 10,
         "text": "You helped a local dive shop fix their booking database. They paid you in cash! (+$500)",
-        "impacts": {"cash": 500},
+        "impacts": {ResourceName.CASH: 500},
     },
     {
         "id": 10,
-        "type": "positive",
+        "type": EventType.POSITIVE,
         "base_weight": 10,
         "text": "You connected with a REACH Alumni on LinkedIn who reviewed your PRs! (-15 Bugs, +15 Morale)",
-        "impacts": {"bugs": -15, "morale": 15},
+        "impacts": {ResourceName.BUGS: -15, ResourceName.MORALE: 15},
     },
     {
         "id": 11,
-        "type": "negative",
+        "type": EventType.NEGATIVE,
         "base_weight": 10,
         "text": "You stumbled into a Bilt Dining experience. The pescatarian menu was incredible! (-$100, +30 Morale)",
-        "impacts": {"cash": -100, "morale": 30},
+        "impacts": {ResourceName.CASH: -100, ResourceName.MORALE: 30},
     },
     {
         "id": 12,
-        "type": "negative",
+        "type": EventType.NEGATIVE,
         "base_weight": 10,
         "text": "Carnival season! A DDoS attack of sound and color. You couldn't work at all. (-1 Day)",
-        "impacts": {"days_remaining": -1},
+        "impacts": {ResourceName.DAYS_REMAINING: -1},
     },
 ]
 
@@ -243,13 +319,13 @@ VICTORY_MESSAGE: str = (
 )
 
 # --- Turn-by-Turn Narrative Logs ---
-ACTION_BASE_MESSAGES: Dict[GameAction, str] = {
+ACTION_BASE_MESSAGES: dict[GameAction, str] = {
     GameAction.REST: "> You took a day off to hit the beach and recharge.\n\n> Result:\n  - Wallet depleted (-$100)\n  - Time elapsed (-1 Day)",
     GameAction.CODE: "> You locked yourself in the hotel room and crushed some technical debt. (-1 Day)",
     GameAction.MENTOR: "> You hosted a meetup for local devs. Teaching others helped you spot errors in your own code! (-1 Day)",
 }
 
-TRAVEL_MESSAGES: Dict[str, str] = {
+TRAVEL_MESSAGES: dict[str, str] = {
     "ferry_sea_conditions": "> Sea Conditions: {wave_height}m waves.\n\n",
     "ferry_grounded": "> Result: SMALL CRAFT ADVISORY! Ferries grounded. (-1 Day)",
     "ferry_success": "> Safely made it to {location_name}. (-$200, -1 Day)",
@@ -261,7 +337,7 @@ TRAVEL_MESSAGES: Dict[str, str] = {
     "error_invalid_action": "Invalid action sequence requested.",
 }
 
-UI_MESSAGES: Dict[str, str] = {
+UI_MESSAGES: dict[str, str] = {
     "action_initiated": "> Action initiated...\n\n",
     "invalid_action": "Invalid/unknown action. Please select from: {valid_actions_str}.",
     "insufficient_funds": "Insufficient funds. {action} costs ${cost}.",
@@ -277,7 +353,7 @@ STATUS_WON: str = "MISSION ACCOMPLISHED. Secure connection closed."
 STATUS_LOST: str = "SYSTEM FAILURE. Secure connection closed."
 STATUS_ACTIVE: str = "Currently in {location_name} with ${cash} cash, {award_miles} miles, {morale}% morale, {bugs} bugs, and {days_remaining} days remaining."
 
-DEFEAT_MESSAGES: Dict[str, str] = {
+DEFEAT_MESSAGES: dict[str, str] = {
     "time": "💀 DEADLINE MISSED: The hiking festival ended before you arrived. The Program Director is already flying back to Silicon Valley. Your pitch will have to wait until next year.",
     "bankrupt": "💀 INSUFFICIENT FUNDS: Your credit card was declined. You are officially stranded in the Caribbean.",
     "bugs": "💀 CRITICAL FAILURE: 50+ unresolved bugs. The technical debt crashed your MVP during the demo. The Program Director gave you some great architectural feedback to work on for the next cycle.",

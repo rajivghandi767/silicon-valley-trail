@@ -39,21 +39,7 @@ export default tseslint.config(
       
       // Strict type-checked rules enforced across src and test files
       "@typescript-eslint/prefer-nullish-coalescing": "off",
-      "@typescript-eslint/no-empty-function": "off",
-      "@eslint-react/set-state-in-effect": "off",
-      "react-hooks/set-state-in-effect": "off",
-
-      // Additional relaxations for upgrading existing codebase
-      "@typescript-eslint/no-inferrable-types": "off",
-      "@typescript-eslint/non-nullable-type-assertion-style": "off",
       "@typescript-eslint/no-unused-vars": ["warn", { "argsIgnorePattern": "^_" }],
-      "prefer-const": "off",
-      "@eslint-react/no-nested-component-definitions": "off",
-      "@eslint-react/static-components": "off",
-      "@eslint-react/purity": "off",
-      "@eslint-react/no-context-provider": "off",
-      "@eslint-react/no-use-context": "off",
-      "@typescript-eslint/prefer-for-of": "off"
     },
   }
 );

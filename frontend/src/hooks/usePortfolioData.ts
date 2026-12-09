@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { API_TIMEOUT_MS, PORTFOLIO_API_BASE } from "../constants";
 
 export interface PortfolioProject {
   title: string;
@@ -33,33 +34,43 @@ let projectsPromise: Promise<PortfolioProject[]> | null = null;
 let infoPromise: Promise<PortfolioInfo | null> | null = null;
 
 function fetchProjectsOnce(): Promise<PortfolioProject[]> {
-  if (!projectsPromise) {
-    projectsPromise = fetch("https://portfolio-api.rajivwallace.com/api/projects/")
-      .then((res) => res.json() as Promise<unknown>)
-      .then((data) => extractResults<PortfolioProject>(data))
-      .catch((err: unknown) => {
-        console.error(err);
-        projectsPromise = null;
-        return [];
-      });
-  }
+  projectsPromise ??= fetch(`${PORTFOLIO_API_BASE}/projects/`, {
+    signal: AbortSignal.timeout(API_TIMEOUT_MS),
+  })
+    .then((res) => {
+      if (!res.ok) {
+        throw new Error(`Portfolio projects request failed (${res.status})`);
+      }
+      return res.json() as Promise<unknown>;
+    })
+    .then((data) => extractResults<PortfolioProject>(data))
+    .catch((err: unknown) => {
+      console.error(err);
+      projectsPromise = null;
+      return [];
+    });
   return projectsPromise;
 }
 
 function fetchInfoOnce(): Promise<PortfolioInfo | null> {
-  if (!infoPromise) {
-    infoPromise = fetch("https://portfolio-api.rajivwallace.com/api/info/")
-      .then((res) => res.json() as Promise<unknown>)
-      .then((data) => {
-        const results = extractResults<PortfolioInfo>(data);
-        return results.length > 0 ? results[0] : null;
-      })
-      .catch((err: unknown) => {
-        console.error(err);
-        infoPromise = null;
-        return null;
-      });
-  }
+  infoPromise ??= fetch(`${PORTFOLIO_API_BASE}/info/`, {
+    signal: AbortSignal.timeout(API_TIMEOUT_MS),
+  })
+    .then((res) => {
+      if (!res.ok) {
+        throw new Error(`Portfolio info request failed (${res.status})`);
+      }
+      return res.json() as Promise<unknown>;
+    })
+    .then((data) => {
+      const results = extractResults<PortfolioInfo>(data);
+      return results.length > 0 ? results[0] : null;
+    })
+    .catch((err: unknown) => {
+      console.error(err);
+      infoPromise = null;
+      return null;
+    });
   return infoPromise;
 }
 
