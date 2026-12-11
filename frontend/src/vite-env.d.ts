@@ -2,7 +2,7 @@
 
 interface ImportMetaEnv {
   readonly VITE_API_URL: string;
-  // Add other env variables here as you create them
+  readonly VITE_PORTFOLIO_API_URL?: string;
 }
 
 interface ImportMeta {
