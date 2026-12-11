@@ -46,8 +46,9 @@ CACHE_KEY_REPORT_RATE_PREFIX: str = "svt_report_rate_"
 CACHE_KEY_MARINE_PREFIX: str = "svt_marine_raw_"
 CACHE_KEY_AVIATION_PREFIX: str = "svt_aviation_raw_"
 
-# Session, Weather, and Rate-Limiting Constants
+# Session, Weather, Static Metadata, and Rate-Limiting Constants
 GAME_SESSION_TTL: int = 86400
+STATIC_DATA_CACHE_TTL: int = 86400
 WEATHER_CACHE_TTL: int = 600
 EXTERNAL_HTTP_TIMEOUT: int = 3
 

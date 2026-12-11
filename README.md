@@ -42,7 +42,7 @@ This application utilizes a strict **"Smart Server / Dumb Client"** architecture
 Traditional text-based games heavily rely on SQL database row-locking to maintain session state. To adhere to modern stateless web architecture best practices and maximize throughput, SVT utilizes a **Decoupled Memory-First Architecture**:
 
 - **Sub-Millisecond State Retrieval:** Active gameplay sessions (`CacheGameState`) are exclusively serialized and stored in Redis. This completely eliminates SQL row contention and allows the engine to process concurrent player actions instantly.
-- **Static Payload Caching:** Map locations and mathematical boundaries (e.g., total stops) are cached indefinitely upon initialization. The Django engine accesses this data in `O(1)` time, completely bypassing repetitive `SELECT COUNT(*)` queries.
+- **Static Payload Caching:** Map locations and mathematical boundaries (e.g., total stops and intrinsic cash rewards) are cached in Redis with a 24-hour TTL and actively invalidated by `load_islands`. The Django engine accesses this data in `O(1)` time, completely bypassing repetitive `SELECT COUNT(*)` queries.
 - **Session Expiry:** Inactive gameplay sessions are automatically swept from memory after 24 hours, ensuring the server's RAM footprint remains minimal regardless of user volume.
 
 ### Backend Pipeline & Integrations

@@ -8,7 +8,9 @@ from django.core.cache import cache
 
 from .models import Location, ReportedIssue
 from .engine.constants import (
+    CACHE_KEY_CASH_REWARDS,
     CACHE_KEY_GAME_PREFIX,
+    CACHE_KEY_LOCATION_PREFIX,
     CACHE_KEY_REPORT_RATE_PREFIX,
     CACHE_KEY_TOTAL_STOPS,
     CRITICAL_THRESHOLDS,
@@ -16,8 +18,9 @@ from .engine.constants import (
     MAX_REPORT_NOTE_LENGTH,
     REPORT_RATE_LIMIT_MAX,
     REPORT_RATE_LIMIT_WINDOW,
+    STATIC_DATA_CACHE_TTL,
 )
-from .engine.state import CacheGameState
+from .engine.state import CacheGameState, get_cached_location
 from .services.weather import check_aviation_conditions, check_marine_conditions
 
 
@@ -319,4 +322,30 @@ class GameMechanicsTests(TestCase):
         self.assertEqual(self.game.cash, 2450)
         self.assertTrue(
             any("nonexistent_stat" in msg for msg in captured.output)
+        )
+
+    def test_static_metadata_cache_uses_finite_ttl(self) -> None:
+        cache.clear()
+        with patch.object(
+            cache, "get_or_set", wraps=cache.get_or_set
+        ) as mock_get_or_set:
+            state = CacheGameState(current_location_id=1)
+            loc = get_cached_location(1)
+
+        self.assertEqual(state.total_stops, 10)
+        self.assertIsNotNone(loc)
+
+        timeouts_by_key = {
+            call.args[0]: call.kwargs.get("timeout")
+            for call in mock_get_or_set.call_args_list
+        }
+        self.assertEqual(
+            timeouts_by_key[CACHE_KEY_TOTAL_STOPS], STATIC_DATA_CACHE_TTL
+        )
+        self.assertEqual(
+            timeouts_by_key[CACHE_KEY_CASH_REWARDS], STATIC_DATA_CACHE_TTL
+        )
+        self.assertEqual(
+            timeouts_by_key[f"{CACHE_KEY_LOCATION_PREFIX}1"],
+            STATIC_DATA_CACHE_TTL,
         )

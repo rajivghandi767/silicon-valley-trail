@@ -19,6 +19,7 @@ from .constants import (
     ResourceName,
     STARTING_FIXED_STATS,
     STARTING_LOCATION_ID,
+    STATIC_DATA_CACHE_TTL,
     STATUS_ACTIVE,
     STATUS_LOST,
     STATUS_WON,
@@ -36,7 +37,9 @@ def get_cached_location(sequence_id: int) -> Location | None:
         return Location.objects.filter(sequence_in_journey=sequence_id).first()
 
     cached = cache.get_or_set(
-        f"{CACHE_KEY_LOCATION_PREFIX}{sequence_id}", fetch_loc, timeout=None
+        f"{CACHE_KEY_LOCATION_PREFIX}{sequence_id}",
+        fetch_loc,
+        timeout=STATIC_DATA_CACHE_TTL,
     )
     return cached if isinstance(cached, Location) else None
 
@@ -68,7 +71,7 @@ class CacheGameState:
             )
 
         cached_cash_rewards = cache.get_or_set(
-            CACHE_KEY_CASH_REWARDS, fetch_cash_rewards, timeout=None
+            CACHE_KEY_CASH_REWARDS, fetch_cash_rewards, timeout=STATIC_DATA_CACHE_TTL
         )
         total_cash_rewards = (
             int(cached_cash_rewards) if isinstance(cached_cash_rewards, int) else 0
@@ -110,11 +113,11 @@ class CacheGameState:
         """
         Dynamically fetches the total number of map locations from the database.
 
-        Cached indefinitely in Redis (invalidated by `load_islands`) so turn
-        processing avoids executing `SELECT COUNT(*)` on every player action.
+        Cached in Redis with a 24-hour TTL (and actively invalidated by `load_islands`)
+        so turn processing avoids executing `SELECT COUNT(*)` on every player action.
         """
         cached_stops = cache.get_or_set(
-            CACHE_KEY_TOTAL_STOPS, Location.objects.count, timeout=None
+            CACHE_KEY_TOTAL_STOPS, Location.objects.count, timeout=STATIC_DATA_CACHE_TTL
         )
         return int(cached_stops) if isinstance(cached_stops, int) else 0
 
