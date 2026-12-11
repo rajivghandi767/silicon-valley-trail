@@ -45,7 +45,9 @@ function fetchProjectsOnce(): Promise<PortfolioProject[]> {
     })
     .then((data) => extractResults<PortfolioProject>(data))
     .catch((err: unknown) => {
-      console.error(err);
+      if (import.meta.env.DEV) {
+        console.error(err);
+      }
       projectsPromise = null;
       return [];
     });
@@ -67,7 +69,9 @@ function fetchInfoOnce(): Promise<PortfolioInfo | null> {
       return results.length > 0 ? results[0] : null;
     })
     .catch((err: unknown) => {
-      console.error(err);
+      if (import.meta.env.DEV) {
+        console.error(err);
+      }
       infoPromise = null;
       return null;
     });

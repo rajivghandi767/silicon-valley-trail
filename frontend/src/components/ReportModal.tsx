@@ -42,7 +42,9 @@ export function ReportModal() {
 
       setSuccess(true);
     } catch (error) {
-      console.error(error);
+      if (import.meta.env.DEV) {
+        console.error(error);
+      }
       setErrorMessage(
         error instanceof Error
           ? error.message
