@@ -28,7 +28,7 @@ Following a technical pair-programming session, this codebase underwent a compre
 - **Security Hardening:** Removed the development-phase `@csrf_exempt` decorators. The application now executes a full CSRF handshake between the React SPA and Django via `@ensure_csrf_cookie` and strict `X-CSRFToken` header validation, alongside strict schema validation and IP-based Redis rate limiting on the issue reporting endpoint (`/api/reports/`).
 - **Database Modernization:** Migrated the data layer from SQLite to a dedicated, containerized PostgreSQL instance to support highly concurrent transactions.
 - **Clean Code, Static Typing & Maintainability:** Eradicated "magic numbers" across the backend and frontend by centralizing configurations, weather thresholds, and narrative strings into dedicated constant files (`game/engine/constants.py`), and enforced strict static typing across the stack (`mypy` + `django-stubs` on the backend; strict type-checked `@typescript-eslint` across `src/` and test suites on the frontend).
-- **Single-Nginx Production Consolidation:** Consolidated the production frontend and reverse proxy into a single multi-stage `svt-nginx` container that serves the compiled React SPA directly from disk and reverse-proxies API/Admin traffic to Gunicorn, while preserving a decoupled hot-reloading container topology in local development (`docker-compose.yml`).
+- **Single-Nginx Production Consolidation:** Consolidated the production frontend and reverse proxy into a single multi-stage `svt-nginx` container that serves the compiled React SPA directly from disk and reverse-proxies API and health traffic to Gunicorn, while preserving a decoupled hot-reloading container topology in local development (`docker-compose.yml`).
 - **Gameplay & UX Rebalancing:** Introduced positive random events for successful turns to improve player progression, deduplicated cross-component portfolio metadata fetches, and overhauled the frontend CSS to ensure the game is fully responsive and playable on mobile screens.
 
 ---
@@ -50,7 +50,7 @@ Traditional text-based games heavily rely on SQL database row-locking to maintai
 - **Engine:** Python / Django APIs. The backend utilizes an RPC-style (Action-Oriented) architecture rather than strict REST. Endpoints like /api/action/ and /api/state/ directly mutate the game's internal state machine, providing a much cleaner structure for turn-based gameplay loops.
 - **Data Layer:** PostgreSQL (persistent data) & Redis (session caching).
 - **External Integrations:** Open-Meteo APIs (Dynamic real-time marine and aviation forecasting dictating travel risk algorithms).
-- **Network Security:** Nginx handles CORS interception via `$http_origin` maps, dropping unauthorized `OPTIONS` requests natively to conserve Gunicorn worker cycles. Dedicated rate-limiting zones protect API routes.
+- **Network Security:** Nginx handles CORS via `$http_origin` maps, answering `OPTIONS` preflights natively with `HTTP 204` (and omitting `Access-Control-Allow-Origin` for unknown origins) so preflight traffic never consumes Gunicorn worker cycles. Dedicated rate-limiting zones protect API routes.
 - **Dependency Management:** Python dependencies are deterministically managed via `uv` (`pyproject.toml` and `uv.lock`). Strict separation is enforced between lightweight production dependency groups (`prod`) and testing/local middleware (`dev`).
 
 ### CI/CD & DevOps Automation
@@ -61,7 +61,7 @@ Traditional text-based games heavily rely on SQL database row-locking to maintai
 
 Deployments are fully automated via GitHub Actions (`.github/workflows`).
 
-1. **Build & Tag:** The GitHub Actions runner executes the full `Test Suite` (`python manage.py test`, `Dockerfile.prod` + `gunicorn --check-config`, `npm ci`, `eslint`, `tsc -b && vite build`, and `vitest`), builds the production `svt-backend` and multi-stage `svt-nginx` (embedding the compiled React SPA) Docker images, and pushes them to the GitHub Container Registry (`ghcr.io`) tagged with the run number and `latest`.
+1. **Build & Tag:** The GitHub Actions runner executes the full `Test Suite` (`python manage.py test`, `mypy .`, `Dockerfile.prod` + `gunicorn --check-config`, `npm ci`, `eslint`, `tsc -b && vite build`, and `vitest`), builds the production `svt-backend` and multi-stage `svt-nginx` (embedding the compiled React SPA) Docker images, and pushes them to the GitHub Container Registry (`ghcr.io`) tagged with the run number and `latest`.
 2. **Secret Injection:** The pipeline authenticates dynamically with **HashiCorp Vault** to securely pull and inject environment variables into the host agent.
 3. **Event-Driven Orchestration:** Immediately after `Build & Push Images` succeeds on `main`, the self-hosted Pi runner pulls the new images and executes host-serialized (`flock`) rolling restarts via Docker Compose (`docker compose up -d --wait`) with automatic healthcheck rollback and Discord notifications.
 
@@ -93,9 +93,9 @@ The local development environment is strictly isolated from production infrastru
    docker compose up --build -d
    ```
 
-4. **Access the application:**
+3. **Access the application:**
    - Frontend SPA: `http://localhost:5173`
-   - Backend API: `http://localhost:8000/api/`
+   - Backend API: `http://localhost:8000/api/state/` (Health: `http://localhost:8000/health/`)
    - PostgreSQL (Direct Inspection): `localhost:5432`
    - Redis (Direct Inspection): `localhost:6379`
 
@@ -109,13 +109,13 @@ The Django test suite (`django.test.TestCase`) ensures strict mathematical valid
 
 - **Resource Economics:** Verifying stationary actions calculate precise mathematical deltas (e.g., resting caps morale boosts while deducting time and cash).
 - **Dependency Mocking:** Utilizing `@patch` to mock external API weather data and control RNG matrices, ensuring deterministic state progression during testing.
-- **Network Fallbacks:** Intentionally injecting `urllib` exceptions to validate the "Fail Aggressive" logic, ensuring backend continuity during network timeouts.
-- **Terminal Boundaries:** Verifying game-over states and database safety locks trigger appropriately upon hitting specific loss conditions.
+- **Weather Caching & Fail-Open Resilience:** Verifying raw Open-Meteo marine/aviation metrics cache cleanly without caching RNG outcomes, while `weather.py` fails open to calm conditions if upstream weather calls time out.
+- **Terminal Boundaries:** Verifying win/loss states and Redis-backed `CacheGameState` guards (`is_won`/`is_lost`) reject post-game actions cleanly.
 
 Run the suite locally via:
 
 ```bash
-docker compose exec backend python manage.py test
+docker compose exec svt-local-backend python manage.py test
 ```
 
 ---

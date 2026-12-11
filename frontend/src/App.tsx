@@ -3,7 +3,6 @@ import { apiFetch } from "./utils/api";
 import {
   DEFAULT_CONTACT_EMAIL,
   DEFAULT_GITHUB_URL,
-  DEFAULT_MAX_BUGS,
 } from "./constants";
 import { GameState, GameAction } from "./types";
 import { DialogModal } from "./components/DialogModal";
@@ -211,7 +210,7 @@ function App() {
             className="stat-value"
             style={{ color: getStatusColor(gameState.stat_statuses.bugs) }}
           >
-            {gameState.bugs} / {gameState.max_bugs ?? DEFAULT_MAX_BUGS}
+            {gameState.bugs} / {gameState.max_bugs}
           </span>
         </div>
 
